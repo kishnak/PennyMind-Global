@@ -1,0 +1,7 @@
+symbol,company_name,market,exchange,currency,price,market_cap,avg_daily_value,free_float_pct,sector,isin_or_cik,website,source_url
+SUZLON,Suzlon Energy Ltd,India,NSE,INR,64.50,88000000000,1500000000,85.2,Renewable Energy,INE040H01021,https://www.suzlon.com,https://www.nseindia.com
+IDEA,Vodafone Idea Ltd,India,NSE,INR,7.80,520000000000,2000000000,76.5,Telecom,INE669E01016,https://www.myvi.in,https://www.nseindia.com
+SNDL,SNDL Inc.,USA,NASDAQ,USD,2.15,580000000,12000000,92.0,Consumer Goods,0001776932,https://www.sndl.com,https://www.sec.gov
+SOUN,SoundHound AI Inc,USA,NASDAQ,USD,6.80,2400000000,45000000,80.5,Technology,0001840636,https://www.soundhound.com,https://www.sec.gov
+541,Ezra Holdings Ltd,Singapore,SGX Mainboard,SGD,0.015,15000000,50000,45.0,Offshore Marine,SG1R08924805,https://www.ezra.com,https://www.sgx.com
+AWG,A-Sonic Aerospace,Singapore,SGX Mainboard,SGD,0.65,38000000,120000,38.2,Aviation/Logistics,SG1E65857211,https://www.asonic-aerospace.com,https://www.sgx.com

@@ -1,0 +1,12 @@
+markets:
+  India: {currency: INR, price_ceiling: 100, exchanges: [NSE, BSE]}
+  USA: {currency: USD, price_ceiling: 10, exchanges: [NYSE, NASDAQ, NYSE American, OTC]}
+  Singapore: {currency: SGD, price_ceiling: 10, exchanges: [SGX Mainboard, SGX Catalist]}
+screening:
+  min_avg_daily_value: 0
+  min_market_cap: 0
+  include_otc: true
+  include_sme: true
+scoring:
+  weights: {growth: 0.30, financial_quality: 0.25, governance: 0.20, market_quality: 0.15, evidence_confidence: 0.10}
+  minimum_evidence_confidence: 45
