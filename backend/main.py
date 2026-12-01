@@ -1,138 +1,28 @@
 from pathlib import Path
 from contextlib import asynccontextmanager
-import pandas as pd
-from fastapi import FastAPI, HTTPException
+from typing import Optional, List, Dict, Any
+from pydantic import BaseModel, Field
+from fastapi import FastAPI, HTTPException, Query, Body
 from fastapi.middleware.cors import CORSMiddleware
 from core.engine import Stock, Evidence, eligible, assess
+from core.db.repository import get_repo, DatabaseRepository
+from scanners.runner import ScannerOrchestrator
 
 ROOT = Path(__file__).resolve().parents[1]
-STOCKS = {}
-EVIDENCE = {}
-
-def seed_default_data():
-    if STOCKS:
-        return
-    csv_path = ROOT / "data/universe_template.csv"
-    if csv_path.exists():
-        df = pd.read_csv(csv_path).fillna("")
-        for row in df.to_dict("records"):
-            clean_row = {
-                k: (float(v) if k in ("price", "market_cap", "avg_daily_value", "free_float_pct") and v != "" else v if v != "" else None)
-                for k, v in row.items() if k in Stock.model_fields
-            }
-            stock = Stock(**clean_row)
-            STOCKS[f"{stock.market}:{stock.symbol}"] = stock
-    
-    # Pre-seed rich evidence illustrating all 5 classification tiers
-    seed_evidence = [
-        # 1. SUZLON (Emerging Growth Candidate)
-        Evidence(
-            stock_symbol="SUZLON", category="financial",
-            title="Q2 Net Profit Surges 200% YoY",
-            summary="Revenue up 48% YoY, EBITDA margins expanded to 14.2% on record deliveries.",
-            source_name="NSE Corporate Disclosure", source_url="https://www.nseindia.com",
-            polarity="positive", verification="official", materiality=5
-        ),
-        Evidence(
-            stock_symbol="SUZLON", category="catalyst",
-            title="1166 MW Commercial Order from NTPC",
-            summary="Largest single renewable wind turbine order in corporate history.",
-            source_name="Company Press Release", source_url="https://www.nseindia.com",
-            polarity="positive", verification="official", materiality=5
-        ),
-        Evidence(
-            stock_symbol="SUZLON", category="financial",
-            title="Balance Sheet De-leveraged to Net Cash",
-            summary="Completed debt reduction from peak ₹12,000 Cr to zero net debt.",
-            source_name="BSE Audited Financials", source_url="https://www.bseindia.com",
-            polarity="positive", verification="official", materiality=4
-        ),
-        # 2. SOUN (Early Momentum)
-        Evidence(
-            stock_symbol="SOUN", category="catalyst",
-            title="Global Automotive In-Vehicle AI Deployment",
-            summary="Expanded SoundHound Chat AI rollout across multiple European automotive brands.",
-            source_name="SEC 8-K Disclosure", source_url="https://www.sec.gov",
-            polarity="positive", verification="official", materiality=4
-        ),
-        Evidence(
-            stock_symbol="SOUN", category="financial",
-            title="Q3 Revenue Increased 89% YoY",
-            summary="Topline accelerated to $25.1M driven by enterprise voice subscriptions.",
-            source_name="SEC 10-Q Filing", source_url="https://www.sec.gov",
-            polarity="positive", verification="official", materiality=4
-        ),
-        Evidence(
-            stock_symbol="SOUN", category="financial",
-            title="Negative Operating Cash Flow & Net Losses",
-            summary="Company continues to report quarterly operating losses as R&D spending remains high.",
-            source_name="SEC 10-Q Filing", source_url="https://www.sec.gov",
-            polarity="negative", verification="official", materiality=3
-        ),
-        # 3. IDEA (Sleeping)
-        Evidence(
-            stock_symbol="IDEA", category="financial",
-            title="Stagnant ARPU Growth & Legacy Debt",
-            summary="High AGR dues and outstanding bank obligations constrain capital expenditure.",
-            source_name="NSE Disclosures", source_url="https://www.nseindia.com",
-            polarity="negative", verification="official", materiality=4
-        ),
-        Evidence(
-            stock_symbol="IDEA", category="market",
-            title="Ongoing Equity Dilution Pressure",
-            summary="Significant equity conversions and vendor debt settlements dilute existing equity float.",
-            source_name="BSE Regulatory Filings", source_url="https://www.bseindia.com",
-            polarity="negative", verification="official", materiality=3
-        ),
-        # 4. 541 Ezra Holdings (Distress / Delisting Risk)
-        Evidence(
-            stock_symbol="541", category="legal",
-            title="Insolvency Proceedings & Judicial Management",
-            summary="Company filed for Chapter 11 restructuring; judicial management ongoing in Singapore.",
-            source_name="SGX Regulatory Announcement", source_url="https://www.sgx.com",
-            polarity="negative", verification="official", materiality=5
-        ),
-        Evidence(
-            stock_symbol="541", category="governance",
-            title="Auditor Disclaimer of Opinion & Trading Suspension",
-            summary="Auditors issued disclaimer due to going-concern uncertainties; shares suspended.",
-            source_name="SGX Company Disclosures", source_url="https://www.sgx.com",
-            polarity="negative", verification="official", materiality=5
-        ),
-        Evidence(
-            stock_symbol="541", category="financial",
-            title="Severe Negative Equity & Debt Default",
-            summary="Total liabilities exceed total assets with severe liquidity distress.",
-            source_name="SGX Annual Report", source_url="https://www.sgx.com",
-            polarity="negative", verification="official", materiality=5
-        ),
-        # 5. AWG A-Sonic Aerospace (Insufficient Evidence)
-        Evidence(
-            stock_symbol="AWG", category="filing",
-            title="Notice of Annual General Meeting",
-            summary="Routine AGM announcement; minimal new business growth information provided.",
-            source_name="SGX Announcement", source_url="https://www.sgx.com",
-            polarity="neutral", verification="official", materiality=1
-        )
-    ]
-    for ev in seed_evidence:
-        # Match symbol to stock key
-        for key, s in STOCKS.items():
-            if s.symbol == ev.stock_symbol:
-                EVIDENCE.setdefault(key, []).append(ev)
+repo: DatabaseRepository = get_repo()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    seed_default_data()
+    repo.seed_default_data_if_empty()
     yield
 
-# Pre-seed on module import as well
-seed_default_data()
+# Pre-seed on module load as well
+repo.seed_default_data_if_empty()
 
 app = FastAPI(
     title="PennyMind Global API",
-    version="0.2.0",
-    description="Global Penny Stock Intelligence API covering India (< ₹100), USA (< $10), and Singapore (< S$10)",
+    version="0.3.0",
+    description="Autonomous Microcap & Penny Stock Research Intelligence API with Persistent Database & Scanners",
     lifespan=lifespan
 )
 
@@ -144,65 +34,135 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+class ReviewStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(pending|reviewing|accepted|rejected|needs_more_evidence)$")
+    notes: Optional[str] = None
+
+class DocumentIngestRequest(BaseModel):
+    document_type: str
+    source_name: str
+    source_url: str
+    title: str
+    reporting_period: Optional[str] = None
+    raw_content: Optional[str] = None
+
 @app.get("/health")
 def health():
+    companies = repo.list_companies()
+    pending_reviews = repo.list_review_queue(status="pending")
+    total_evidence = sum(len(repo.get_evidence_for_company(c["id"])) for c in companies)
     return {
         "status": "ok",
         "service": "pennymind-global",
-        "stocks_loaded": len(STOCKS),
-        "evidence_count": sum(len(evs) for evs in EVIDENCE.values())
+        "stocks_loaded": len(companies),
+        "evidence_count": total_evidence,
+        "review_queue_pending": len(pending_reviews),
+        "database": "sqlite3_wal"
     }
 
 @app.post("/stocks")
 def add_stock(stock: Stock):
+    stock_id = repo.upsert_company(stock)
     key = f"{stock.market}:{stock.symbol}"
-    STOCKS[key] = stock
-    return {"saved": True, "key": key}
+    return {"saved": True, "key": key, "id": stock_id}
 
 @app.get("/stocks")
-def get_stocks(market: str | None = None):
-    return [s.model_dump() for s in STOCKS.values() if market is None or s.market.lower() == market.lower()]
+def get_stocks(market: Optional[str] = None):
+    companies = repo.list_companies(market=market)
+    return companies
 
 @app.post("/stocks/{market}/{symbol}/evidence")
 def add_evidence(market: str, symbol: str, item: Evidence):
-    # Case-insensitive lookup
-    matched_key = None
-    for k in STOCKS.keys():
-        if k.lower() == f"{market}:{symbol}".lower():
-            matched_key = k
-            break
-    if not matched_key:
+    company = repo.get_company(market, symbol)
+    if not company:
         raise HTTPException(404, f"Stock {market}:{symbol} not found")
-    EVIDENCE.setdefault(matched_key, []).append(item)
-    return {"saved": True, "evidence_count": len(EVIDENCE[matched_key])}
+    
+    # Ensure symbol matches
+    item.stock_symbol = company["symbol"]
+    ev_id = repo.add_evidence(market, item)
+    all_ev = repo.get_evidence_for_company(company["id"])
+    return {"saved": True, "evidence_id": ev_id, "evidence_count": len(all_ev)}
 
 @app.get("/scan")
-def scan(market: str | None = None):
+def scan(market: Optional[str] = None):
+    companies = repo.list_companies(market=market)
     out = []
-    for key, s in STOCKS.items():
-        if market and s.market.lower() != market.lower():
-            continue
+    for c in companies:
+        clean_row = {k: v for k, v in c.items() if k in Stock.model_fields and v is not None}
+        s = Stock(**clean_row)
         is_ok, _ = eligible(s)
         if is_ok:
-            out.append(assess(s, EVIDENCE.get(key, [])))
-    # Sort descending by overall_score
+            ev_list = repo.get_evidence_for_company(c["id"])
+            assessment = assess(s, ev_list)
+            # Record research run to database
+            repo.record_research_run(c["id"], assessment)
+            out.append(assessment)
     out.sort(key=lambda x: x["overall_score"], reverse=True)
     return out
 
 @app.get("/stocks/{market}/{symbol}/research")
 def research(market: str, symbol: str):
-    matched_key = None
-    for k in STOCKS.keys():
-        if k.lower() == f"{market}:{symbol}".lower():
-            matched_key = k
-            break
-    if not matched_key:
+    company = repo.get_company(market, symbol)
+    if not company:
         raise HTTPException(404, f"Stock {market}:{symbol} not found")
-    return assess(STOCKS[matched_key], EVIDENCE.get(matched_key, []))
+    clean_row = {k: v for k, v in company.items() if k in Stock.model_fields and v is not None}
+    s = Stock(**clean_row)
+    ev_list = repo.get_evidence_for_company(company["id"])
+    return assess(s, ev_list)
 
 @app.post("/seed")
 def reseed():
-    STOCKS.clear()
-    EVIDENCE.clear()
-    seed_default_data()
-    return {"reseeded": True, "stocks": len(STOCKS), "evidence": sum(len(v) for v in EVIDENCE.values())}
+    # Clear and re-populate DB
+    with repo._get_conn() as conn:
+        conn.execute("DELETE FROM review_queue;")
+        conn.execute("DELETE FROM research_runs;")
+        conn.execute("DELETE FROM evidence_items;")
+        conn.execute("DELETE FROM documents;")
+        conn.execute("DELETE FROM companies;")
+        conn.commit()
+    repo.seed_default_data_if_empty()
+    companies = repo.list_companies()
+    total_ev = sum(len(repo.get_evidence_for_company(c["id"])) for c in companies)
+    return {"reseeded": True, "stocks": len(companies), "evidence": total_ev}
+
+# --- New Scanner & Review Queue Endpoints ---
+
+@app.get("/scanners/run")
+def run_scanners(auto_enqueue: bool = True):
+    orchestrator = ScannerOrchestrator(repo=repo)
+    result = orchestrator.run_all(auto_enqueue_review=auto_enqueue)
+    return result
+
+@app.get("/review-queue")
+def list_review_queue(status: Optional[str] = None):
+    return repo.list_review_queue(status=status)
+
+@app.patch("/review-queue/{review_id}")
+def update_review(review_id: int, body: ReviewStatusUpdate):
+    success = repo.update_review_status(review_id, status=body.status, notes=body.notes)
+    if not success:
+        raise HTTPException(404, f"Review task #{review_id} not found")
+    return {"updated": True, "review_id": review_id, "status": body.status}
+
+@app.get("/documents/{market}/{symbol}")
+def list_documents(market: str, symbol: str):
+    company = repo.get_company(market, symbol)
+    if not company:
+        raise HTTPException(404, f"Stock {market}:{symbol} not found")
+    return repo.list_documents(company["id"])
+
+@app.post("/documents/{market}/{symbol}")
+def ingest_document(market: str, symbol: str, req: DocumentIngestRequest):
+    company = repo.get_company(market, symbol)
+    if not company:
+        raise HTTPException(404, f"Stock {market}:{symbol} not found")
+    doc_id = repo.add_document(
+        company_id=company["id"],
+        document_type=req.document_type,
+        source_name=req.source_name,
+        source_url=req.source_url,
+        title=req.title,
+        reporting_period=req.reporting_period,
+        raw_content=req.raw_content
+    )
+    return {"saved": True, "document_id": doc_id}

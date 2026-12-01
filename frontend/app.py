@@ -6,9 +6,11 @@ sys.path.insert(0, str(ROOT))
 import streamlit as st
 import pandas as pd
 from core.engine import Stock, Evidence, eligible, assess
+from core.db.repository import get_repo
+from scanners.runner import ScannerOrchestrator
 
 st.set_page_config(
-    page_title="PennyMind Global | Penny Stock Intelligence",
+    page_title="PennyMind Global | Autonomous Research Intelligence",
     page_icon="💎",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -64,123 +66,32 @@ st.markdown("""
         font-weight: 600;
         font-size: 0.85em;
     }
+    .badge-critical {
+        background-color: #ef4444;
+        color: white;
+        padding: 2px 8px;
+        border-radius: 8px;
+        font-weight: bold;
+        font-size: 0.8em;
+    }
+    .badge-warning {
+        background-color: #f59e0b;
+        color: white;
+        padding: 2px 8px;
+        border-radius: 8px;
+        font-weight: bold;
+        font-size: 0.8em;
+    }
 </style>
 """, unsafe_allow_html=True)
 
-# Default seed initialization
-def get_initial_universe():
-    template_file = ROOT / "data/universe_template.csv"
-    if template_file.exists():
-        df = pd.read_csv(template_file).fillna("")
-        return [
-            Stock(**{
-                k: (float(v) if k in ("price", "market_cap", "avg_daily_value", "free_float_pct") and v != "" else v if v != "" else None)
-                for k, v in row.items() if k in Stock.model_fields
-            }) for row in df.to_dict("records")
-        ]
-    return []
-
-def get_initial_evidence():
-    return {
-        "India:SUZLON": [
-            Evidence(
-                stock_symbol="SUZLON", category="financial",
-                title="Q2 Net Profit Surges 200% YoY",
-                summary="Revenue up 48% YoY, EBITDA margins expanded to 14.2% on record deliveries.",
-                source_name="NSE Corporate Disclosure", source_url="https://www.nseindia.com",
-                polarity="positive", verification="official", materiality=5
-            ),
-            Evidence(
-                stock_symbol="SUZLON", category="catalyst",
-                title="1166 MW Commercial Order from NTPC",
-                summary="Largest single renewable wind turbine order in corporate history.",
-                source_name="Company Press Release", source_url="https://www.nseindia.com",
-                polarity="positive", verification="official", materiality=5
-            ),
-            Evidence(
-                stock_symbol="SUZLON", category="financial",
-                title="Balance Sheet De-leveraged to Net Cash",
-                summary="Completed debt reduction from peak ₹12,000 Cr to zero net debt.",
-                source_name="BSE Audited Financials", source_url="https://www.bseindia.com",
-                polarity="positive", verification="official", materiality=4
-            )
-        ],
-        "USA:SOUN": [
-            Evidence(
-                stock_symbol="SOUN", category="catalyst",
-                title="Global Automotive In-Vehicle AI Deployment",
-                summary="Expanded SoundHound Chat AI rollout across multiple European automotive brands.",
-                source_name="SEC 8-K Disclosure", source_url="https://www.sec.gov",
-                polarity="positive", verification="official", materiality=4
-            ),
-            Evidence(
-                stock_symbol="SOUN", category="financial",
-                title="Q3 Revenue Increased 89% YoY",
-                summary="Topline accelerated to $25.1M driven by enterprise voice subscriptions.",
-                source_name="SEC 10-Q Filing", source_url="https://www.sec.gov",
-                polarity="positive", verification="official", materiality=4
-            ),
-            Evidence(
-                stock_symbol="SOUN", category="financial",
-                title="Negative Operating Cash Flow & Net Losses",
-                summary="Company continues to report quarterly operating losses as R&D spending remains high.",
-                source_name="SEC 10-Q Filing", source_url="https://www.sec.gov",
-                polarity="negative", verification="official", materiality=3
-            )
-        ],
-        "India:IDEA": [
-            Evidence(
-                stock_symbol="IDEA", category="financial",
-                title="Stagnant ARPU Growth & Legacy Debt",
-                summary="High AGR dues and outstanding bank obligations constrain capital expenditure.",
-                source_name="NSE Disclosures", source_url="https://www.nseindia.com",
-                polarity="negative", verification="official", materiality=4
-            ),
-            Evidence(
-                stock_symbol="IDEA", category="market",
-                title="Ongoing Equity Dilution Pressure",
-                summary="Significant equity conversions and vendor debt settlements dilute existing equity float.",
-                source_name="BSE Regulatory Filings", source_url="https://www.bseindia.com",
-                polarity="negative", verification="official", materiality=3
-            )
-        ],
-        "Singapore:541": [
-            Evidence(
-                stock_symbol="541", category="legal",
-                title="Insolvency Proceedings & Judicial Management",
-                summary="Company filed for Chapter 11 restructuring; judicial management ongoing in Singapore.",
-                source_name="SGX Regulatory Announcement", source_url="https://www.sgx.com",
-                polarity="negative", verification="official", materiality=5
-            ),
-            Evidence(
-                stock_symbol="541", category="governance",
-                title="Auditor Disclaimer of Opinion & Trading Suspension",
-                summary="Auditors issued disclaimer due to going-concern uncertainties; shares suspended.",
-                source_name="SGX Company Disclosures", source_url="https://www.sgx.com",
-                polarity="negative", verification="official", materiality=5
-            )
-        ],
-        "Singapore:AWG": [
-            Evidence(
-                stock_symbol="AWG", category="filing",
-                title="Notice of Annual General Meeting",
-                summary="Routine AGM announcement; minimal new business growth information provided.",
-                source_name="SGX Announcement", source_url="https://www.sgx.com",
-                polarity="neutral", verification="official", materiality=1
-            )
-        ]
-    }
-
-if "stocks" not in st.session_state or not st.session_state.stocks:
-    st.session_state.stocks = get_initial_universe()
-
-if "evidence" not in st.session_state or not st.session_state.evidence:
-    st.session_state.evidence = get_initial_evidence()
+repo = get_repo()
+repo.seed_default_data_if_empty()
 
 # Header
 st.title("💎 PennyMind Global")
-st.subheader("Global Penny Stock Intelligence · India · USA · Singapore")
-st.caption("Active Discovery Limits: India < ₹100 · USA < $10 · Singapore < S$10")
+st.subheader("Autonomous Research Intelligence & Continuous Microcap Discovery")
+st.caption("Coverage Universe: India (< ₹100) · USA (< $10) · Singapore (< S$10)")
 
 # Sidebar Controls
 with st.sidebar:
@@ -188,59 +99,160 @@ with st.sidebar:
     selected_market = st.selectbox("Filter Market", ["All Markets", "India", "USA", "Singapore"])
     
     st.markdown("---")
-    st.subheader("Upload Universe")
+    st.subheader("Automated Discovery")
+    if st.button("🚀 Run Live Scanners", use_container_width=True):
+        orch = ScannerOrchestrator(repo=repo)
+        scan_output = orch.run_all(auto_enqueue_review=True)
+        st.session_state["last_scanner_run"] = scan_output
+        st.success(f"Scanned {scan_output['total_scanned']} stocks. Found {scan_output['alerts_count']} alerts!")
+        st.rerun()
+
+    st.markdown("---")
+    st.subheader("Import Universe")
     uploaded_file = st.file_uploader("Upload Universe CSV", type=["csv"])
     if uploaded_file is not None:
         try:
             df = pd.read_csv(uploaded_file).fillna("")
-            loaded_stocks = [
-                Stock(**{
+            for row in df.to_dict("records"):
+                clean_row = {
                     k: (float(v) if k in ("price", "market_cap", "avg_daily_value", "free_float_pct") and v != "" else v if v != "" else None)
                     for k, v in row.items() if k in Stock.model_fields
-                }) for row in df.to_dict("records")
-            ]
-            st.session_state.stocks = loaded_stocks
-            st.success(f"Loaded {len(loaded_stocks)} securities")
+                }
+                stock = Stock(**clean_row)
+                repo.upsert_company(stock)
+            st.success("Universe uploaded and persisted to database!")
+            st.rerun()
         except Exception as e:
             st.error(f"Error parsing CSV: {e}")
             
-    if st.button("🔄 Reset to Default Universe", use_container_width=True):
-        st.session_state.stocks = get_initial_universe()
-        st.session_state.evidence = get_initial_evidence()
+    if st.button("🔄 Reseed Default Universe", use_container_width=True):
+        with repo._get_conn() as conn:
+            conn.execute("DELETE FROM review_queue;")
+            conn.execute("DELETE FROM research_runs;")
+            conn.execute("DELETE FROM evidence_items;")
+            conn.execute("DELETE FROM documents;")
+            conn.execute("DELETE FROM companies;")
+            conn.commit()
+        repo.seed_default_data_if_empty()
+        st.success("Database reseeded to baseline state.")
         st.rerun()
 
-# Filter active stocks
-all_stocks = st.session_state.stocks
-active_market = None if selected_market == "All Markets" else selected_market
-filtered_stocks = [s for s in all_stocks if active_market is None or s.market == active_market]
+# Fetch active companies from persistent DB
+db_companies = repo.list_companies(market=selected_market)
+stocks_list = [
+    Stock(**{k: v for k, v in c.items() if k in Stock.model_fields and v is not None})
+    for c in db_companies
+]
 
 # Run scanner assessment
 scan_results = []
-for s in filtered_stocks:
+for c, s in zip(db_companies, stocks_list):
     is_ok, reason = eligible(s)
     if is_ok:
-        key = f"{s.market}:{s.symbol}"
-        ev_list = st.session_state.evidence.get(key, [])
-        scan_results.append(assess(s, ev_list))
+        ev_list = repo.get_evidence_for_company(c["id"])
+        assessment = assess(s, ev_list)
+        assessment["company_id"] = c["id"]
+        scan_results.append(assessment)
 
 scan_results.sort(key=lambda x: x["overall_score"], reverse=True)
 
+# Fetch review queue items
+review_items = repo.list_review_queue()
+pending_reviews = [r for r in review_items if r["status"] == "pending"]
+
 # Top KPI row
 c1, c2, c3, c4, c5 = st.columns(5)
-c1.metric("Tracked Securities", len(all_stocks))
+c1.metric("Tracked Securities", len(db_companies))
 c2.metric("Screen Qualified", len(scan_results))
-c3.metric("Emerging Growth", sum(1 for r in scan_results if r["classification"] == "Emerging Growth Candidate"))
-c4.metric("Early Momentum", sum(1 for r in scan_results if r["classification"] == "Early Momentum"))
-c5.metric("Delisting / Distress", sum(1 for r in scan_results if r["classification"] == "Distress / Delisting Risk"), delta_color="inverse")
+c3.metric("Review Queue (Pending)", len(pending_reviews), delta=f"{len(review_items)} total", delta_color="normal")
+c4.metric("Emerging Growth", sum(1 for r in scan_results if r["classification"] == "Emerging Growth Candidate"))
+c5.metric("Distress / Delisting", sum(1 for r in scan_results if r["classification"] == "Distress / Delisting Risk"), delta_color="inverse")
 
 # Main Content Tabs
-tab_scan, tab_dossier, tab_add_evidence, tab_methodology = st.tabs([
+tab_feed, tab_scanners, tab_scan, tab_dossier, tab_add_evidence, tab_methodology = st.tabs([
+    "🔔 Research Intelligence Feed",
+    "📡 Live Scanners & Watchers",
     "📊 Global Market Scanner",
     "📑 Company Research Dossier",
-    "➕ Register Evidence",
+    "➕ Register Evidence & Documents",
     "🧠 Classification Framework"
 ])
 
+# ----------------- TAB 1: RESEARCH INTELLIGENCE FEED -----------------
+with tab_feed:
+    st.subheader("Autonomous Review Queue & Material Findings")
+    st.caption("Items discovered by autonomous scanners requiring human review before accepting research conclusions.")
+
+    status_filter = st.radio("Filter Review Status:", ["All", "pending", "reviewing", "accepted", "rejected", "needs_more_evidence"], horizontal=True)
+    filtered_queue = review_items if status_filter == "All" else [r for r in review_items if r["status"] == status_filter]
+
+    if filtered_queue:
+        for item in filtered_queue:
+            with st.container():
+                st.markdown(f"""
+                <div class="metric-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <h4 style="margin:0;">{item['company_name']} ({item['symbol']}) · <span style="font-size:0.8em; color:#9ca3af;">{item['market']} · {item['exchange']}</span></h4>
+                        <span class="{'badge-critical' if item['priority']=='critical' else 'badge-warning'}">{item['priority'].upper()}</span>
+                    </div>
+                    <p style="margin:8px 0; color:#e2e8f0;"><strong>Trigger:</strong> {item['trigger_reason']}</p>
+                    <p style="margin:4px 0; font-size:0.9em; color:#94a3b8;">{item['notes'] or 'No analyst notes recorded.'}</p>
+                    <div style="margin-top:10px; font-size:0.8em; color:#64748b;">Logged at: {item['created_at']} · Status: <strong>{item['status'].upper()}</strong></div>
+                </div>
+                """, unsafe_allow_html=True)
+                
+                # Interactive Action Bar
+                col_btn1, col_btn2, col_btn3, col_btn4 = st.columns(4)
+                if col_btn1.button("✅ Accept Finding", key=f"acc_{item['id']}"):
+                    repo.update_review_status(item['id'], "accepted", "Accepted by analyst")
+                    st.rerun()
+                if col_btn2.button("🔍 Mark Reviewing", key=f"rev_{item['id']}"):
+                    repo.update_review_status(item['id'], "reviewing", "In-depth investigation in progress")
+                    st.rerun()
+                if col_btn3.button("❓ Needs More Evidence", key=f"nme_{item['id']}"):
+                    repo.update_review_status(item['id'], "needs_more_evidence", "Awaiting primary filing verification")
+                    st.rerun()
+                if col_btn4.button("❌ Reject / Dismiss", key=f"rej_{item['id']}"):
+                    repo.update_review_status(item['id'], "rejected", "False positive or noise")
+                    st.rerun()
+                st.markdown("---")
+    else:
+        st.info(f"No review items matching status '{status_filter}'.")
+
+# ----------------- TAB 2: LIVE SCANNERS & WATCHERS -----------------
+with tab_scanners:
+    st.subheader("Autonomous Scanners & Regulatory Watchers")
+    st.markdown("""
+    Scanners run rule-based anomaly detection across all registered securities without waiting for human intervention:
+    - **Price Ceiling Scanner**: Detects universe boundary breaches, graduation candidates, and sub-penny delisting risks.
+    - **Volume Anomaly Scanner**: Identifies volume surges (>3x, >5x) and sudden trading freezes (<0.15x).
+    - **Regulatory Filing Watcher**: Polls SEC EDGAR & exchange feeds for new 10-K, 10-Q, 8-K, and corporate restructuring filings.
+    """)
+    
+    orch = ScannerOrchestrator(repo=repo)
+    active_alerts = orch.run_all(stocks=stocks_list, auto_enqueue_review=False)
+    
+    col_sc1, col_sc2, col_sc3 = st.columns(3)
+    col_sc1.metric("Total Active Alerts", active_alerts["alerts_count"])
+    col_sc2.metric("Critical Alerts", active_alerts["critical_count"])
+    col_sc3.metric("Warning Alerts", active_alerts["warning_count"])
+    
+    if active_alerts["alerts"]:
+        alert_rows = []
+        for a in active_alerts["alerts"]:
+            alert_rows.append({
+                "Severity": a["severity"].upper(),
+                "Market": a["market"],
+                "Symbol": a["symbol"],
+                "Scanner": a["scanner_name"],
+                "Title": a["title"],
+                "Summary": a["summary"]
+            })
+        st.dataframe(pd.DataFrame(alert_rows), use_container_width=True, hide_index=True)
+    else:
+        st.success("No scanner anomalies detected across the current universe.")
+
+# ----------------- TAB 3: GLOBAL MARKET SCANNER -----------------
 with tab_scan:
     st.subheader(f"Screened Securities ({selected_market})")
     
@@ -276,6 +288,7 @@ with tab_scan:
     else:
         st.info("No securities passed the price ceiling and liquidity filters.")
 
+# ----------------- TAB 4: COMPANY RESEARCH DOSSIER -----------------
 with tab_dossier:
     if scan_results:
         stock_options = [f"{r['stock']['market']} : {r['stock']['symbol']} — {r['stock']['company_name']}" for r in scan_results]
@@ -283,6 +296,7 @@ with tab_dossier:
         selected_index = stock_options.index(selected_option)
         company_data = scan_results[selected_index]
         s = company_data["stock"]
+        cid = company_data["company_id"]
         
         st.markdown("---")
         h1, h2 = st.columns([3, 1])
@@ -300,7 +314,7 @@ with tab_dossier:
             }.get(company_data["classification"], "badge-sleeping")
             st.markdown(f'<div class="{badge_class}" style="text-align:center;margin-top:5px;">{company_data["classification"]}</div>', unsafe_allow_html=True)
             
-        st.markdown("### Multi-Angle Scores")
+        st.markdown("### Multi-Angle Intelligence Scores")
         m1, m2, m3, m4, m5 = st.columns(5)
         m1.metric("Growth Score", f"{company_data['growth_score']} / 100")
         m2.metric("Financial Quality", f"{company_data['financial_quality_score']} / 100")
@@ -318,6 +332,20 @@ with tab_dossier:
                 for rf in company_data["risk_flags"]:
                     st.error(rf)
                     
+            # Ingested Official Documents Section
+            docs = repo.list_documents(cid)
+            st.subheader(f"📁 Ingested Primary Documents ({len(docs)})")
+            if docs:
+                for d in docs:
+                    with st.expander(f"📄 {d['document_type']}: {d['title']}"):
+                        st.write(f"**Source**: [{d['source_name']}]({d['source_url']}) · Period: `{d.get('reporting_period') or 'N/A'}`")
+                        if d.get("checksum_sha256"):
+                            st.caption(f"SHA-256: `{d['checksum_sha256'][:16]}...` (Verified)")
+                        if d.get("raw_content"):
+                            st.text_area("Extracted Excerpt", d["raw_content"], height=80, disabled=True, key=f"doc_{d['id']}")
+            else:
+                st.caption("No primary documents ingested yet.")
+
         with col_evidence:
             st.subheader(f"📜 Registered Evidence ({len(company_data['evidence'])})")
             if company_data["evidence"]:
@@ -330,55 +358,88 @@ with tab_dossier:
     else:
         st.info("No companies available.")
 
+# ----------------- TAB 5: REGISTER EVIDENCE & INGEST DOCUMENTS -----------------
 with tab_add_evidence:
-    st.subheader("➕ Register New Intelligence / Document Evidence")
+    st.subheader("➕ Register New Intelligence or Ingest Official Documents")
     if scan_results:
         target_options = [f"{r['stock']['market']}:{r['stock']['symbol']}" for r in scan_results]
         target_stock = st.selectbox("Target Company", target_options)
-        
-        with st.form("form_add_evidence"):
-            e_cat = st.selectbox("Category", ["financial", "catalyst", "filing", "legal", "governance", "news", "market"])
-            e_title = st.text_input("Evidence Headline / Title")
-            e_summary = st.text_area("Detailed Evidence Summary / Finding")
-            e_src_name = st.text_input("Source Name (e.g. NSE Announcement, SEC 10-Q, Reuters)")
-            e_src_url = st.text_input("Source URL", value="https://")
-            
-            c_pol, c_ver, c_mat = st.columns(3)
-            with c_pol:
-                e_pol = st.selectbox("Polarity", ["positive", "negative", "neutral", "contradictory"])
-            with c_ver:
-                e_ver = st.selectbox("Verification", ["official", "reputable_secondary", "unverified"])
-            with c_mat:
-                e_mat = st.slider("Materiality (1: minor, 5: transformational)", 1, 5, 3)
-                
-            submitted = st.form_submit_button("Submit & Recalculate Intelligence Score")
-            if submitted:
-                if e_title and e_summary:
-                    new_ev = Evidence(
-                        stock_symbol=target_stock.split(":")[1],
-                        category=e_cat,
-                        title=e_title,
-                        summary=e_summary,
-                        source_name=e_src_name or "Analyst Entry",
-                        source_url=e_src_url,
-                        polarity=e_pol,
-                        verification=e_ver,
-                        materiality=e_mat
-                    )
-                    st.session_state.evidence.setdefault(target_stock, []).append(new_ev)
-                    st.success(f"Added evidence to {target_stock}! Refreshing scores...")
-                    st.rerun()
-                else:
-                    st.error("Please supply at least a title and summary.")
+        market_val, sym_val = target_stock.split(":")
 
+        action_type = st.radio("Select Action:", ["Add Evidence Finding", "Ingest Primary Document (PDF / Filing)"], horizontal=True)
+
+        if action_type == "Add Evidence Finding":
+            with st.form("form_add_evidence"):
+                e_cat = st.selectbox("Category", ["financial", "catalyst", "filing", "legal", "governance", "news", "market"])
+                e_title = st.text_input("Evidence Headline / Title")
+                e_summary = st.text_area("Detailed Evidence Summary / Finding")
+                e_src_name = st.text_input("Source Name (e.g. NSE Announcement, SEC 10-Q, Reuters)")
+                e_src_url = st.text_input("Source URL", value="https://")
+                
+                c_pol, c_ver, c_mat = st.columns(3)
+                with c_pol:
+                    e_pol = st.selectbox("Polarity", ["positive", "negative", "neutral", "contradictory"])
+                with c_ver:
+                    e_ver = st.selectbox("Verification", ["official", "reputable_secondary", "unverified"])
+                with c_mat:
+                    e_mat = st.slider("Materiality (1: minor, 5: transformational)", 1, 5, 3)
+                    
+                submitted = st.form_submit_button("Submit & Persist Evidence")
+                if submitted:
+                    if e_title and e_summary:
+                        new_ev = Evidence(
+                            stock_symbol=sym_val,
+                            category=e_cat,
+                            title=e_title,
+                            summary=e_summary,
+                            source_name=e_src_name or "Analyst Entry",
+                            source_url=e_src_url,
+                            polarity=e_pol,
+                            verification=e_ver,
+                            materiality=e_mat
+                        )
+                        repo.add_evidence(market_val, new_ev)
+                        st.success(f"Added and persisted evidence to {target_stock} in SQLite database!")
+                        st.rerun()
+                    else:
+                        st.error("Please supply at least a title and summary.")
+        else:
+            with st.form("form_ingest_document"):
+                d_type = st.selectbox("Document Type", ["Annual Report", "Quarterly Results", "10-K", "10-Q", "8-K", "Corporate Announcement", "Investor Presentation"])
+                d_title = st.text_input("Document Title (e.g. FY2024 Audited Financial Statement)")
+                d_source = st.text_input("Source Authority (e.g. SEC EDGAR, NSE Corporate Filing)")
+                d_url = st.text_input("Source URL", value="https://")
+                d_period = st.text_input("Reporting Period (e.g. 2024-Q3, FY2024)")
+                d_content = st.text_area("Extracted Document Content / Text")
+                
+                submitted_doc = st.form_submit_button("Ingest Document into Persistent Storage")
+                if submitted_doc:
+                    if d_title and d_source:
+                        co = repo.get_company(market_val, sym_val)
+                        if co:
+                            repo.add_document(
+                                company_id=co["id"],
+                                document_type=d_type,
+                                source_name=d_source,
+                                source_url=d_url,
+                                title=d_title,
+                                reporting_period=d_period,
+                                raw_content=d_content
+                            )
+                            st.success(f"Document successfully ingested for {target_stock} with SHA-256 checksum!")
+                            st.rerun()
+                    else:
+                        st.error("Please supply document title and source authority.")
+
+# ----------------- TAB 6: METHODOLOGY -----------------
 with tab_methodology:
-    st.subheader("Classification Tiers & Scoring Logic")
+    st.subheader("Classification Tiers & Autonomous Engine Architecture")
     st.markdown("""
-    PennyMind uses deterministic evidence scoring combined with multi-angle verification to prevent hallucinations:
+    PennyMind combines deterministic rule-based screening with multi-angle evidentiary verification and background scanners:
     
     1. **Emerging Growth Candidate** (Important):
        - Requires `Growth Score >= 70`, `Financial Quality >= 55`, `Governance Risk < 45`, and `Confidence >= 45%`.
-       - Must show verified positive operating results, order wins, or capacity expansion from official filings.
+       - Must show verified positive operating results, order wins, or capacity expansion from official primary filings.
     2. **Early Momentum** (Watch closely):
        - Shows price/volume improvement or unconfirmed positive catalysts (`Growth >= 55`).
        - Financial confirmation is incomplete or pending upcoming quarterly results.
@@ -388,5 +449,12 @@ with tab_methodology:
        - Triggered when `Governance Risk >= 65` (insolvency proceedings, auditor resignation/disclaimer, SEBI/SEC/SGX regulatory action).
     5. **Insufficient Evidence** (Unverified):
        - Triggered whenever `Evidence Confidence < 45%`. Missing or obsolete data is never assumed to be good.
+       
+    ---
+    ### Autonomous Scanners & Continuous Intelligence
+    - **PriceCeilingScanner**: Evaluates hard ceilings (< ₹100, < $10, < S$10) and flags sub-penny insolvency risks.
+    - **VolumeAnomalyScanner**: Detects accumulation surges (>3.0x turnover) and illiquid trading freezes (<0.15x turnover).
+    - **FilingWatcherScanner**: Monitors SEC EDGAR & exchange submissions for material 10-K, 10-Q, 8-K, and corporate actions.
+    - **Research Intelligence Feed**: Generates actionable review tasks with one-click analyst actions (`Accept`, `Review`, `Needs More Evidence`, `Reject`).
     """)
-    st.info("Research prioritization only. Microcap securities are volatile and illiquid. Always review primary filings before acting.")
+    st.info("PennyMind Global is an automated research prioritization tool. Microcap and penny stocks carry high volatility and illiquidity risks. Always verify primary filings.")
